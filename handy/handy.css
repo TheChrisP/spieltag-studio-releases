@@ -1,0 +1,209 @@
+@font-face {
+  font-family: Archivo;
+  src: url(archivo.woff2) format('woff2');
+  font-weight: 100 900;
+}
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --ink: #10203f;
+  --feld: #e8eef9;
+  --leise: #4a5876;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1a33;
+    --ink: #f3f6fc;
+    --feld: #1c2e54;
+    --leise: #b3c0dc;
+  }
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.5 Archivo,
+    system-ui,
+    sans-serif;
+  overflow-x: clip;
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 850;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0;
+}
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  display: grid;
+  gap: 18px;
+}
+#start {
+  padding-top: 56px;
+}
+.buehne {
+  background: #003f90;
+  padding: 16px;
+}
+#grafik {
+  display: block;
+  margin: 0 auto;
+  width: min(100%, 46vh);
+  aspect-ratio: 4/5;
+  background: #002f6c;
+}
+#grafik.b {
+  width: min(100%, 33vh);
+  aspect-ratio: 9/16;
+}
+#stand {
+  color: #fff;
+  margin-top: 8px;
+  font-size: 14px;
+  text-align: center;
+  min-height: 21px;
+}
+.knopf {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-height: 54px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 18px;
+  font:
+    700 17px Archivo,
+    sans-serif;
+  cursor: pointer;
+}
+.knopf input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.knopf:disabled {
+  opacity: 0.5;
+}
+.knopf:focus-within,
+:focus-visible {
+  outline: 3px solid #1ab0dc;
+  outline-offset: 2px;
+}
+.gelb {
+  background: #f2b33d;
+  color: #10203f;
+}
+.blau {
+  background: #003f90;
+  color: #fff;
+}
+.hell {
+  background: var(--feld);
+  color: var(--ink);
+}
+main > label,
+.zahlen label,
+#ausschnitt label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+}
+main > .knopf,
+#fotofeld > .knopf {
+  display: flex;
+  font-weight: 700;
+}
+select,
+.zahlen input {
+  border: 0;
+  border-radius: 10px;
+  background: var(--feld);
+  color: var(--ink);
+  width: 100%;
+}
+select {
+  height: 50px;
+  padding: 0 12px;
+  font:
+    650 17px Archivo,
+    sans-serif;
+}
+.zahlen {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.zahlen input {
+  height: 62px;
+  font:
+    800 30px Archivo,
+    sans-serif;
+  text-align: center;
+}
+.klein input {
+  height: 48px;
+  font-size: 20px;
+}
+#ergebnis,
+#fotofeld,
+#ausschnitt {
+  display: grid;
+  gap: 14px;
+}
+input[type='range'] {
+  width: 100%;
+  height: 32px;
+  accent-color: #f2b33d;
+}
+.seg {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.seg legend {
+  font-weight: 650;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.seg label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--feld);
+  font-weight: 650;
+}
+.seg input {
+  width: 20px;
+  height: 20px;
+  accent-color: #003f90;
+  margin: 0;
+}
+.leise {
+  color: var(--leise);
+  font-size: 15px;
+}

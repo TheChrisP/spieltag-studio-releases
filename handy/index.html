@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#003f90" />
+    <title>Spieltag-Studio am Handy</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <link rel="stylesheet" href="handy.css" />
+  </head>
+  <body>
+    <main id="start">
+      <h1>Spieltag am Handy fertig machen</h1>
+      <p>
+        Speichere dein Set in der PC-App mit „Handy“ und öffne die Datei hier. Dann ergänzt du Foto
+        und Ergebnis und teilst die Grafik.
+      </p>
+      <label class="knopf gelb">
+        Spieltag öffnen
+        <input type="file" id="datei" />
+      </label>
+      <p class="leise">
+        Fotos und Daten bleiben auf deinem Handy, nichts wird hochgeladen. Tipp: Füge die Seite zum
+        Startbildschirm hinzu, dann geht sie auch ohne Internet.
+      </p>
+    </main>
+    <div id="arbeit" hidden>
+      <section class="buehne">
+        <img id="grafik" alt="Fertige Grafik" />
+        <p id="stand" role="status"></p>
+      </section>
+      <main>
+        <h1 id="titel"></h1>
+        <label>Grafik<select id="wahl"></select></label>
+        <fieldset class="seg" id="formate">
+          <legend>Format</legend>
+          <label><input type="radio" name="fmt" value="a" checked />4:5 Beitrag</label>
+          <label><input type="radio" name="fmt" value="b" />9:16 Story</label>
+        </fieldset>
+        <div id="ergebnis">
+          <div class="zahlen">
+            <label>Wir<input id="tH" inputmode="numeric" maxlength="3" autocomplete="off" /></label>
+            <label
+              >Gegner<input id="tG" inputmode="numeric" maxlength="3" autocomplete="off"
+            /></label>
+          </div>
+          <div class="zahlen klein">
+            <label
+              >Halbzeit wir<input id="hH" inputmode="numeric" maxlength="3" autocomplete="off"
+            /></label>
+            <label
+              >Halbzeit Gegner<input id="hG" inputmode="numeric" maxlength="3" autocomplete="off"
+            /></label>
+          </div>
+        </div>
+        <div id="fotofeld">
+          <label class="knopf hell">
+            Foto aufnehmen oder wählen
+            <input type="file" id="foto" accept="image/*" />
+          </label>
+          <div id="ausschnitt">
+            <label>Links, rechts<input type="range" id="px" min="0" max="100" /></label>
+            <label>Hoch, runter<input type="range" id="py" min="0" max="100" /></label>
+            <label>Größer<input type="range" id="zoom" min="1" max="4" step="0.05" /></label>
+            <button class="knopf hell" id="fuer-alle">Dieses Foto für alle Grafiken</button>
+          </div>
+        </div>
+        <button class="knopf gelb" id="teilen">Grafik teilen</button>
+        <button class="knopf blau" id="zurueck">An den PC zurückgeben</button>
+        <p class="leise">
+          Die Datei für den PC legst du in deinen Cloud-Ordner. In der PC-App übernimmt „Handy“ dann
+          Foto und Ergebnis.
+        </p>
+        <button class="knopf hell" id="neu">Anderen Spieltag öffnen</button>
+      </main>
+    </div>
+    <script src="handy.js"></script>
+  </body>
+</html>
