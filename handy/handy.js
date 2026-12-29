@@ -14,6 +14,7 @@ let e = null
 let offen = 0
 let fmt = 'a'
 let png = null
+const ZOOM_MAX = 4
 
 // ---- Speicher: Paket und Eingaben überstehen ein Neuladen (iOS lädt die Seite nach der Kamera oft neu)
 function db(modus, f) {
@@ -44,7 +45,22 @@ const ladeBild = (src) =>
     i.src = src
   })
 const warte = (ms) => new Promise((ok) => setTimeout(ok, ms))
-const mitBildern = (s) => s.replace(/@@(b\d+)@@/g, (_, k) => paket.bilder[k] || '')
+
+/** Kurze blob:-Adresse zu einer data:-Adresse, damit die Vorschau beim Ziehen flüssig bleibt. */
+const adressen = new Map()
+function blobAdresse(data) {
+  if (!data) return ''
+  if (!adressen.has(data)) {
+    const komma = data.indexOf(',')
+    const roh = atob(data.slice(komma + 1))
+    const typ = data.slice(5, data.indexOf(';'))
+    const b = new Blob([Uint8Array.from(roh, (c) => c.charCodeAt(0))], { type: typ })
+    adressen.set(data, URL.createObjectURL(b))
+  }
+  return adressen.get(data)
+}
+const mitBildern = (s, live) =>
+  s.replace(/@@(b\d+)@@/g, (_, k) => (live ? blobAdresse(paket.bilder[k]) : paket.bilder[k] || ''))
 
 const pcFoto = (id) => paket.grafiken.find((g) => g.id === id).foto
 
@@ -58,8 +74,8 @@ function fotoVon(g) {
   return g.foto ? { ...g.foto, url: paket.bilder[g.foto.bild] } : null
 }
 
-function markup(g) {
-  const f = g.formate[fmt]
+/** Markup mit Ergebnis. bild liefert zur Nummer die Adresse, bei live steht der Ausschnitt in CSS-Variablen. */
+function markup(g, f, live) {
   const foto = f.mit ? fotoVon(g) : null
   const wert = paket.ergebnis ? e.ergebnis : {}
   let s = foto ? f.mit : f.ohne
@@ -68,20 +84,25 @@ function markup(g) {
     // Halbzeit steht in Klammern, die ohne Wert entfallen
     s = s.replaceAll(`(@@${k}@@)`, w ? `(${w})` : '').replaceAll(`@@${k}@@`, w)
   }
-  if (foto)
+  if (!foto) return mitBildern(s, live)
+  if (live)
     s = s
-      .replaceAll('@@px@@', String(+foto.px))
-      .replaceAll('@@py@@', String(+foto.py))
-      .replaceAll('@@zoom@@', String(+foto.zoom))
-      .replaceAll('@@foto@@', () => foto.url)
-  return mitBildern(s)
+      .replaceAll('@@px@@%', 'calc(var(--px) * 1%)')
+      .replaceAll('@@py@@%', 'calc(var(--py) * 1%)')
+      .replaceAll('@@zoom@@', 'var(--zoom)')
+  s = s
+    .replaceAll('@@px@@', String(+foto.px))
+    .replaceAll('@@py@@', String(+foto.py))
+    .replaceAll('@@zoom@@', String(+foto.zoom))
+    .replaceAll('@@foto@@', () => (live ? blobAdresse(foto.url) : foto.url))
+  return mitBildern(s, live)
 }
 
 async function zeichne(g) {
   const b = 1080
   const h = fmt === 'a' ? 1350 : 1920
   // DOMParser führt nichts aus, danach ist das Markup sauberes XML für das SVG
-  const doc = new DOMParser().parseFromString(markup(g), 'text/html')
+  const doc = new DOMParser().parseFromString(markup(g, g.formate[fmt]), 'text/html')
   const xml = new XMLSerializer().serializeToString(doc.body.firstElementChild)
   const css = mitBildern(paket.css).replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${b}" height="${h}" viewBox="0 0 ${b} ${h}"><foreignObject x="0" y="0" width="${b}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${xml}</div></foreignObject></svg>`
@@ -103,101 +124,186 @@ async function zeichne(g) {
   )
 }
 
+// ---- Vorschau: dasselbe Markup direkt in der Seite, das PNG zum Teilen entsteht danach
+let gestaltung = ''
+function ladeGestaltung() {
+  const FONT = /@font-face\s*{[^}]*}/g
+  // Schriften gelten nur im Dokument, der Rest bleibt je Vorschau abgeschottet
+  let st = $('schriften')
+  if (!st) {
+    st = document.createElement('style')
+    st.id = 'schriften'
+    document.head.append(st)
+  }
+  st.textContent = mitBildern((paket.css.match(FONT) || []).join('\n'))
+  gestaltung = mitBildern(paket.css.replace(FONT, ''), true).replaceAll(':root', ':host')
+}
+
+function vorschau(el, g, format, breite) {
+  const k = breite / 1080
+  const wurzel = el.shadowRoot || el.attachShadow({ mode: 'open' })
+  wurzel.innerHTML = `<style>${gestaltung}</style>${markup(g, g.formate[format], true)}`
+  wurzel.lastElementChild.style.setProperty('--k', k)
+  el.style.width = breite + 'px'
+  el.style.height = k * (format === 'a' ? 1350 : 1920) + 'px'
+  ausschnittZeigen(el, fotoVon(g))
+}
+function ausschnittZeigen(el, f) {
+  if (f) for (const k of ['px', 'py', 'zoom']) el.style.setProperty('--' + k, +f[k])
+}
+
+const kachel = (i) => $('wahl').children[i]?.firstElementChild
+function kachelZeigen(i) {
+  const g = paket.grafiken[i]
+  vorschau(kachel(i), g, g.formate.a ? 'a' : 'b', g.formate.a ? 56 : 40)
+}
+function grosseVorschau() {
+  const h = fmt === 'a' ? 1.25 : 16 / 9
+  const breite = Math.min(innerWidth - 28, 420, Math.max(310, innerHeight * 0.42) / h)
+  vorschau($('grafik'), paket.grafiken[offen], fmt, Math.round(breite))
+}
+
+// ---- PNG im Hintergrund, damit „Teilen“ direkt im Klick laufen kann
 let lauf = 0
-let adresse = ''
-async function neuZeichnen() {
-  const meins = ++lauf
+let uhr = 0
+function pngVeraltet() {
+  lauf++
   png = null
   $('teilen').disabled = true
-  $('stand').textContent = 'Grafik wird erstellt …'
+  $('teilen-text').textContent = 'Moment …'
+  clearTimeout(uhr)
+  uhr = setTimeout(() => void neuesPng(), 350)
+}
+async function neuesPng() {
+  const meins = lauf
   try {
     const p = await zeichne(paket.grafiken[offen])
     if (meins !== lauf) return
     png = p
-    if (adresse) URL.revokeObjectURL(adresse)
-    adresse = URL.createObjectURL(p)
-    $('grafik').src = adresse
-    $('grafik').className = fmt
-    $('stand').textContent = ''
     $('teilen').disabled = false
   } catch (f) {
-    if (meins === lauf) $('stand').textContent = 'Das hat nicht geklappt: ' + f.message
+    if (meins === lauf) toast('Das hat nicht geklappt: ' + f.message)
   }
+  if (meins === lauf) $('teilen-text').textContent = 'Teilen'
 }
-let uhr = 0
-function bald() {
-  // Bis das neue Bild fertig ist, soll niemand das alte teilen
-  $('teilen').disabled = true
-  clearTimeout(uhr)
-  uhr = setTimeout(() => {
-    void merke('eingaben', e)
-    void neuZeichnen()
-  }, 250)
+let merkUhr = 0
+function geaendert() {
+  clearTimeout(merkUhr)
+  merkUhr = setTimeout(() => void merke('eingaben', e), 250)
+  pngVeraltet()
+}
+
+let toastUhr = 0
+function toast(t) {
+  $('toast').textContent = t
+  $('toast').classList.add('an')
+  clearTimeout(toastUhr)
+  toastUhr = setTimeout(() => $('toast').classList.remove('an'), 3500)
 }
 
 // ---- Oberfläche
 function zeigeGrafik() {
   const g = paket.grafiken[offen]
   if (!g.formate[fmt]) fmt = g.formate.a ? 'a' : 'b'
+  const f = g.formate[fmt]
   $('formate').hidden = !(g.formate.a && g.formate.b)
   for (const r of document.querySelectorAll('[name=fmt]')) r.checked = r.value === fmt
-  $('wahl').value = String(offen)
-  $('fotofeld').hidden = !g.formate[fmt].mit
-  const f = fotoVon(g)
-  $('ausschnitt').hidden = !f
-  if (f) for (const k of ['px', 'py', 'zoom']) $(k).value = f[k]
-  void neuZeichnen()
+  ;[...$('wahl').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === offen)))
+  // Nur die Felder zeigen, die in dieser Grafik vorkommen
+  const hat = (k) => !!paket.ergebnis && f.ohne.includes(`@@${k}@@`)
+  $('feld-ende').hidden = !hat('tH') && !hat('tG')
+  $('feld-halb').hidden = !hat('hH') && !hat('hG')
+  $('ergebnis').hidden = $('feld-ende').hidden && $('feld-halb').hidden
+  $('fotofeld').hidden = !f.mit
+  $('ohne-eingabe').hidden = !$('ergebnis').hidden || !$('fotofeld').hidden
+  const foto = f.mit ? fotoVon(g) : null
+  $('foto-text').textContent = foto ? 'Anderes Foto' : 'Foto wählen'
+  for (const x of document.querySelectorAll('.zuschnitt')) x.hidden = !foto
+  $('grafik').classList.toggle('pan', !!foto)
+  $('grafik').setAttribute(
+    'aria-label',
+    `Vorschau ${g.name}` + (foto ? ', Pfeiltasten verschieben das Foto' : '')
+  )
+  mass = null
+  if (foto)
+    void ladeBild(blobAdresse(foto.url)).then(
+      (i) => {
+        if (paket.grafiken[offen] === g) mass = { b: i.naturalWidth, h: i.naturalHeight }
+      },
+      () => undefined
+    )
+  grosseVorschau()
+  pngVeraltet()
 }
 
 function zeigePaket() {
   $('start').hidden = true
   $('arbeit').hidden = false
-  $('titel').textContent = paket.titel
-  $('wahl').replaceChildren(...paket.grafiken.map((g, i) => new Option(g.name, String(i))))
-  $('ergebnis').hidden = !paket.ergebnis
+  $('wechseln').hidden = false
+  $('titel').textContent = paket.kopf?.titel || paket.titel
+  $('datum').textContent = paket.kopf?.sub || ''
+  ladeGestaltung()
+  $('wahl').replaceChildren(
+    ...paket.grafiken.map((g, i) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      const s = document.createElement('span')
+      s.textContent = g.name
+      b.append(document.createElement('div'), s)
+      b.addEventListener('click', () => {
+        offen = i
+        zeigeGrafik()
+        b.scrollIntoView({ block: 'nearest', inline: 'center' })
+      })
+      return b
+    })
+  )
+  paket.grafiken.forEach((_, i) => kachelZeigen(i))
   if (paket.ergebnis) for (const k of STAENDE) $(k).value = e.ergebnis[k] || ''
   offen = Math.min(offen, paket.grafiken.length - 1)
   zeigeGrafik()
 }
 
-$('datei').addEventListener('change', async (ev) => {
+async function oeffne(ev) {
   const d = ev.target.files[0]
   ev.target.value = ''
   if (!d) return
+  let p
   try {
-    const p = JSON.parse(await d.text())
-    if (p.art !== 'spieltag-handy' || !Array.isArray(p.grafiken) || !p.grafiken.length)
-      throw new Error()
-    if (p.version !== 1) {
-      hinweis('Diese Datei braucht eine neuere Handy-Seite. Bitte mit Internet neu laden.')
-      return
-    }
-    paket = p
-    e = { ergebnis: { ...p.ergebnis }, fotos: [], grafiken: {} }
-    offen = 0
-    await merke('paket', paket)
-    await merke('eingaben', e)
-    zeigePaket()
+    p = JSON.parse(await d.text())
   } catch {
-    hinweis('Das ist keine Handy-Datei aus dem Spieltag-Studio.')
+    p = null
   }
-})
+  if (p?.art !== 'spieltag-handy' || !Array.isArray(p.grafiken) || !p.grafiken.length)
+    return hinweis('Das ist keine Handy-Datei aus dem Spieltag-Studio.')
+  if (p.version !== 1)
+    return hinweis('Diese Datei braucht eine neuere Handy-Seite. Bitte mit Internet neu laden.')
+  for (const u of adressen.values()) URL.revokeObjectURL(u)
+  adressen.clear()
+  paket = p
+  e = { ergebnis: { ...p.ergebnis }, fotos: [], grafiken: {} }
+  offen = 0
+  $('hinweis')?.remove()
+  zeigePaket()
+  scrollTo(0, 0)
+  await merke('paket', paket)
+  await merke('eingaben', e)
+}
+for (const x of document.querySelectorAll('.datei')) x.addEventListener('change', oeffne)
 
 function hinweis(t) {
+  if (paket) return toast(t)
   let p = $('hinweis')
   if (!p) {
     p = document.createElement('p')
     p.id = 'hinweis'
+    p.className = 'warn'
     p.setAttribute('role', 'alert')
-    $('start').append(p)
+    $('datei').closest('.karte').append(p)
   }
   p.textContent = t
 }
 
-$('wahl').addEventListener('change', () => {
-  offen = +$('wahl').value
-  zeigeGrafik()
-})
 for (const r of document.querySelectorAll('[name=fmt]'))
   r.addEventListener('change', () => {
     fmt = r.value
@@ -207,7 +313,11 @@ for (const k of STAENDE)
   $(k).addEventListener('input', () => {
     $(k).value = $(k).value.replace(/\D/g, '')
     e.ergebnis[k] = $(k).value
-    bald()
+    grosseVorschau()
+    paket.grafiken.forEach(
+      (g, i) => Object.values(g.formate)[0].ohne.includes(`@@${k}@@`) && kachelZeigen(i)
+    )
+    geaendert()
   })
 
 /** Eintrag der Grafik, beim ersten Verschieben des PC-Fotos neu angelegt */
@@ -218,17 +328,104 @@ function eigenesFoto(g) {
   }
   return e.grafiken[g.id]
 }
-for (const k of ['px', 'py', 'zoom'])
-  $(k).addEventListener('input', () => {
-    eigenesFoto(paket.grafiken[offen])[k] = +$(k).value
-    bald()
+
+// ---- Foto im Bild ziehen und zoomen, gerechnet wie in der PC-App (lib/ausschnitt.ts)
+let mass = null
+const begrenze = (v, von, bis) => Math.max(von, Math.min(bis, v))
+function rahmen() {
+  const vp = $('grafik').shadowRoot.querySelector('.vp')
+  const r = (vp.querySelector('.ph') || vp).getBoundingClientRect()
+  const k = vp.getBoundingClientRect().width / 1080
+  return { x: r.left, y: r.top, b: r.width / k, h: r.height / k, k }
+}
+function aendereFoto(f) {
+  if (!mass || !fotoVon(paket.grafiken[offen])) return
+  const x = eigenesFoto(paket.grafiken[offen])
+  f(x, rahmen())
+  ausschnittZeigen($('grafik'), x)
+  ausschnittZeigen(kachel(offen), x)
+  geaendert()
+}
+const groesse = (r, zoom) => {
+  const f = Math.max(r.b / mass.b, r.h / mass.h) * zoom
+  return { b: mass.b * f, h: mass.h * f }
+}
+function schiebe(dx, dy) {
+  aendereFoto((x, r) => {
+    const m = groesse(r, x.zoom)
+    const achse = (p, d, frei) => (frei < 1 ? p : begrenze(p - (d / frei) * 100, 0, 100))
+    x.px = achse(x.px, dx / r.k, m.b - r.b)
+    x.py = achse(x.py, dy / r.k, m.h - r.h)
   })
+}
+/** Der Punkt cx/cy (Bildschirm) bleibt unter dem Finger, ohne Angabe die Mitte. */
+function zoome(faktor, cx, cy) {
+  aendereFoto((x, r) => {
+    const zoom = begrenze(x.zoom * faktor, 1, ZOOM_MAX)
+    const alt = groesse(r, x.zoom)
+    const neu = groesse(r, zoom)
+    const achse = (p, c, breit, a, n) => {
+      if (n - breit < 1) return p
+      const links = c - (c - (p / 100) * (breit - a)) * (n / a)
+      return begrenze((links / (breit - n)) * 100, 0, 100)
+    }
+    x.px = achse(x.px, cx === undefined ? r.b / 2 : (cx - r.x) / r.k, r.b, alt.b, neu.b)
+    x.py = achse(x.py, cy === undefined ? r.h / 2 : (cy - r.y) / r.k, r.h, alt.h, neu.h)
+    x.zoom = Math.round(zoom * 1000) / 1000
+  })
+}
+const zuruecksetzen = () => aendereFoto((x) => Object.assign(x, { px: 50, py: 30, zoom: 1 }))
+
+const finger = new Map()
+let tipp = { zeit: 0, x: 0, y: 0 }
+let bewegt = 0
+const lage = () => {
+  const [a, b = a] = [...finger.values()]
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, weit: Math.hypot(a.x - b.x, a.y - b.y) }
+}
+$('grafik').addEventListener('pointerdown', (ev) => {
+  if (!$('grafik').classList.contains('pan')) return
+  if (!finger.size) bewegt = 0
+  finger.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+  $('grafik').setPointerCapture(ev.pointerId)
+})
+$('grafik').addEventListener('pointermove', (ev) => {
+  if (!finger.has(ev.pointerId)) return
+  const vor = lage()
+  finger.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+  const nach = lage()
+  bewegt += Math.hypot(nach.x - vor.x, nach.y - vor.y) + Math.abs(nach.weit - vor.weit)
+  // Ein Antippen soll das Foto nicht verrücken
+  if (bewegt < 4) return
+  schiebe(nach.x - vor.x, nach.y - vor.y)
+  if (finger.size > 1 && vor.weit > 0) zoome(nach.weit / vor.weit, nach.x, nach.y)
+})
+const los = (ev) => {
+  if (!finger.delete(ev.pointerId) || finger.size || bewegt >= 4 || ev.type !== 'pointerup') return
+  const doppelt =
+    ev.timeStamp - tipp.zeit < 350 && Math.hypot(ev.clientX - tipp.x, ev.clientY - tipp.y) < 30
+  if (doppelt) zuruecksetzen()
+  tipp = { zeit: doppelt ? 0 : ev.timeStamp, x: ev.clientX, y: ev.clientY }
+}
+$('grafik').addEventListener('pointerup', los)
+$('grafik').addEventListener('pointercancel', los)
+$('grafik').addEventListener('keydown', (ev) => {
+  const weg = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[
+    ev.key
+  ]
+  if (!weg || !$('grafik').classList.contains('pan')) return
+  ev.preventDefault()
+  schiebe(...weg)
+})
+$('groesser').addEventListener('click', () => zoome(1.15))
+$('kleiner').addEventListener('click', () => zoome(1 / 1.15))
+addEventListener('resize', () => paket && !$('arbeit').hidden && grosseVorschau())
 
 $('foto').addEventListener('change', async (ev) => {
   const d = ev.target.files[0]
   ev.target.value = ''
   if (!d) return
-  $('stand').textContent = 'Foto wird geladen …'
+  toast('Foto wird geladen …')
   const url = URL.createObjectURL(d)
   try {
     const i = await ladeBild(url)
@@ -239,10 +436,12 @@ $('foto').addEventListener('change', async (ev) => {
     c.getContext('2d').drawImage(i, 0, 0, c.width, c.height)
     e.fotos.push(c.toDataURL('image/jpeg', 0.9))
     e.grafiken[paket.grafiken[offen].id] = { foto: e.fotos.length - 1, px: 50, py: 30, zoom: 1 }
-    void merke('eingaben', e)
+    geaendert()
+    kachelZeigen(offen)
     zeigeGrafik()
+    $('toast').classList.remove('an')
   } catch {
-    $('stand').textContent = 'Dieses Foto kann der Browser nicht öffnen.'
+    toast('Dieses Foto kann der Browser nicht öffnen.')
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -252,8 +451,9 @@ $('fuer-alle').addEventListener('click', () => {
   const f = eigenesFoto(paket.grafiken[offen])
   for (const g of paket.grafiken)
     if (Object.values(g.formate).some((x) => x.mit)) e.grafiken[g.id] = { ...f }
-  void merke('eingaben', e)
-  $('stand').textContent = 'Foto in alle Grafiken gesetzt'
+  paket.grafiken.forEach((_, i) => kachelZeigen(i))
+  geaendert()
+  toast('Foto in allen Grafiken gesetzt')
 })
 
 /** Teilen-Menü des Handys, sonst Datei speichern. Muss direkt im Klick laufen. */
@@ -297,8 +497,7 @@ $('zurueck').addEventListener('click', () => {
   }
   if (neu) r.ergebnis = Object.fromEntries(STAENDE.map((k) => [k, e.ergebnis[k] || '']))
   if (!neu && !r.grafiken.length) {
-    $('stand').textContent = 'Noch nichts geändert, es gibt nichts zurückzugeben.'
-    $('stand').scrollIntoView({ block: 'center' })
+    toast('Noch nichts geändert, es gibt nichts zurückzugeben.')
     return
   }
   // Als .txt, weil Handys .json nicht über „Teilen“ weitergeben
@@ -307,12 +506,6 @@ $('zurueck').addEventListener('click', () => {
       type: 'text/plain'
     })
   )
-})
-
-$('neu').addEventListener('click', () => {
-  $('arbeit').hidden = true
-  $('start').hidden = false
-  scrollTo(0, 0)
 })
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => undefined)
