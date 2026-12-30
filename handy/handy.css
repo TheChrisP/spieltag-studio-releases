@@ -417,3 +417,36 @@ h2 {
     transition: none;
   }
 }
+#start .karte h2 {
+  margin: 0 0 6px;
+}
+#start .karte p {
+  margin: 0 0 14px;
+}
+#link {
+  width: 100%;
+  height: 46px;
+  margin-bottom: 22px;
+  padding: 0 12px;
+  border: 1px solid #cfd8e3;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+.neu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #e8f1fb;
+  border-bottom: 1px solid #c9dcf2;
+}
+.neu[hidden] {
+  display: none;
+}
+.neu .btn {
+  flex: none;
+  width: auto;
+}

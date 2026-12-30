@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 'use strict'
 /*
- * Handy-Seite des Spieltag-Studios. Öffnet die Datei aus der PC-App (lib/handy.ts), setzt Foto und
- * Ergebnis in das fertige Markup ein und zeichnet daraus ein PNG. Alles passiert im Browser.
+ * Handy-Seite des Spieltag-Studios. Öffnet das Set aus der PC-App (lib/handy.ts), als Datei oder
+ * über die Kopplung, setzt Foto und Ergebnis in das fertige Markup ein und zeichnet daraus ein PNG.
  */
 const $ = (id) => document.getElementById(id)
 const STAENDE = ['tH', 'tG', 'hH', 'hG']
@@ -188,6 +188,7 @@ async function neuesPng() {
 }
 let merkUhr = 0
 function geaendert() {
+  e.offen = true
   clearTimeout(merkUhr)
   merkUhr = setTimeout(() => void merke('eingaben', e), 250)
   pngVeraltet()
@@ -267,27 +268,55 @@ function zeigePaket() {
 async function oeffne(ev) {
   const d = ev.target.files[0]
   ev.target.value = ''
-  if (!d) return
+  if (d) await oeffneText(await d.text())
+}
+
+/** eingaben: behaltene Eingaben zum selben Set. Liefert, ob das Paket brauchbar war. */
+async function oeffneText(text, eingaben) {
   let p
   try {
-    p = JSON.parse(await d.text())
+    p = JSON.parse(text)
   } catch {
     p = null
   }
   if (p?.art !== 'spieltag-handy' || !Array.isArray(p.grafiken) || !p.grafiken.length)
-    return hinweis('Das ist keine Handy-Datei aus dem Spieltag-Studio.')
+    return void hinweis('Das ist keine Handy-Datei aus dem Spieltag-Studio.')
   if (p.version !== 1)
-    return hinweis('Diese Datei braucht eine neuere Handy-Seite. Bitte mit Internet neu laden.')
+    return void hinweis('Dieses Set braucht eine neuere Handy-Seite. Bitte mit Internet neu laden.')
   for (const u of adressen.values()) URL.revokeObjectURL(u)
   adressen.clear()
+  const selbes = paket?.setId === p.setId
+  const war = selbes && paket.grafiken[offen].id
+  const alt = paket
   paket = p
-  e = { ergebnis: { ...p.ergebnis }, fotos: [], grafiken: {} }
-  offen = 0
+  e = eingaben
+    ? uebertrage(eingaben, alt)
+    : { ergebnis: { ...p.ergebnis }, fotos: [], grafiken: {} }
+  offen = Math.max(
+    0,
+    p.grafiken.findIndex((g) => g.id === war)
+  )
   $('hinweis')?.remove()
+  $('neu').hidden = true
+  neu = null
   zeigePaket()
-  scrollTo(0, 0)
+  if (!selbes) scrollTo(0, 0)
   await merke('paket', paket)
   await merke('eingaben', e)
+  return true
+}
+
+/** Eingaben ins neue Paket mitnehmen, soweit es die Grafiken noch gibt */
+function uebertrage(x, alt) {
+  const da = (id) => paket.grafiken.find((g) => g.id === id)
+  const grafiken = Object.fromEntries(
+    Object.entries(x.grafiken).filter(([id, g]) => da(id) && (!g.von || da(g.von)?.foto))
+  )
+  // Am Handy nicht angefasste Zahlen gelten wie am PC
+  const ergebnis = { ...paket.ergebnis }
+  for (const k of STAENDE)
+    if ((x.ergebnis[k] || '') !== (alt.ergebnis?.[k] || '')) ergebnis[k] = x.ergebnis[k]
+  return { ...x, grafiken, ergebnis }
 }
 for (const x of document.querySelectorAll('.datei')) x.addEventListener('change', oeffne)
 
@@ -481,7 +510,8 @@ $('teilen').addEventListener('click', () => {
   void gib(new File([png], name, { type: 'image/png' }))
 })
 
-$('zurueck').addEventListener('click', () => {
+/** Was am Handy geändert wurde, null ohne Änderung */
+function rueckgabe() {
   // Nur Fotos mitgeben, die noch in einer Grafik stecken
   const nr = [...new Set(Object.values(e.grafiken).flatMap((g) => (g.von ? [] : [g.foto])))]
   const neu =
@@ -496,10 +526,13 @@ $('zurueck').addEventListener('click', () => {
     )
   }
   if (neu) r.ergebnis = Object.fromEntries(STAENDE.map((k) => [k, e.ergebnis[k] || '']))
-  if (!neu && !r.grafiken.length) {
-    toast('Noch nichts geändert, es gibt nichts zurückzugeben.')
-    return
-  }
+  return neu || r.grafiken.length ? r : null
+}
+
+$('zurueck').addEventListener('click', () => {
+  const r = rueckgabe()
+  if (!r) return toast('Noch nichts geändert, es gibt nichts zurückzugeben.')
+  if (koppel && !koppelEnde) return void schickeAnPc()
   // Als .txt, weil Handys .json nicht über „Teilen“ weitergeben
   void gib(
     new File([JSON.stringify(r)], sauber(`${paket.titel}-vom-Handy`) + '.txt', {
@@ -508,12 +541,183 @@ $('zurueck').addEventListener('click', () => {
   )
 })
 
+// ---- Kopplung: Set und Rückgabe verschlüsselt über den Zwischenspeicher (release/kopplung).
+// Gegenstück am PC: src/main/kopplung.ts und kopplungKrypto.ts.
+const SPEICHER = 'https://kopplung.christophpabel.de/v1'
+/** k: Geheimnis aus dem QR-Code, pc: Fassung des geladenen Sets, rueck: Fassung der Rückgabe */
+let koppel = null
+/** Am PC getrennt: „An den PC“ gibt dann wieder eine Datei aus */
+let koppelEnde = false
+/** Anderer Spieltag vom PC, während hier noch Ungesendetes steht */
+let neu = null
+const bytes = (s) => new TextEncoder().encode(s)
+
+let zugang = null
+async function schluessel() {
+  if (zugang?.k === koppel.k) return zugang
+  const { k } = koppel
+  const roh = Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+  const s = crypto.subtle
+  const basis = await s.importKey('raw', roh, 'HKDF', false, ['deriveBits', 'deriveKey'])
+  const p = (zweck) => ({
+    name: 'HKDF',
+    hash: 'SHA-256',
+    salt: new Uint8Array(),
+    info: bytes('spieltag-' + zweck)
+  })
+  const raum = new Uint8Array(await s.deriveBits(p('raum'), basis, 128))
+  const key = await s.deriveKey(p('schluessel'), basis, { name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt'
+  ])
+  zugang = { k, key, raum: [...raum].map((b) => b.toString(16).padStart(2, '0')).join('') }
+  return zugang
+}
+const gcm = (iv, fach) => ({ name: 'AES-GCM', iv, additionalData: bytes(fach) })
+const ruf = async (fach, init = {}) =>
+  fetch(`${SPEICHER}/${(await schluessel()).raum}/${fach}`, init)
+
+/** Ungesendetes oder am PC noch nicht Übernommenes darf ein neues Paket nicht überschreiben. */
+async function nochGebraucht() {
+  if (!paket || !rueckgabe()) return false
+  if (e.offen || !koppel.rueck) return true
+  const r = await ruf('handy', { headers: { 'if-none-match': koppel.rueck } })
+  void r.body?.cancel()
+  return r.status !== 404
+}
+
+async function abgleichen() {
+  if (!koppel || document.visibilityState === 'hidden') return
+  const { k } = koppel
+  try {
+    if (e?.wartet) await schickeAnPc(true)
+    const marke = neu?.marke || koppel.pc
+    const r = await ruf('pc', { headers: marke ? { 'if-none-match': marke } : {} })
+    koppelEnde = r.status === 404
+    if (koppelEnde)
+      return koppelText(
+        'Am PC liegt noch kein Spieltag bereit. Die App muss dort offen und gekoppelt sein.'
+      )
+    if (r.status !== 200) return
+    const daten = new Uint8Array(await r.arrayBuffer())
+    const { key } = await schluessel()
+    const klar = await crypto.subtle.decrypt(gcm(daten.slice(0, 12), 'pc'), key, daten.slice(12))
+    const text = new TextDecoder().decode(klar)
+    const p = JSON.parse(text)
+    const gleich = paket?.setId === p.setId
+    const halten = await nochGebraucht()
+    // Inzwischen neu gekoppelt oder der Finger liegt gerade auf dem Foto: beim nächsten Mal
+    if (koppel?.k !== k || finger.size) return
+    const x = { text, marke: r.headers.get('etag') }
+    if (halten && !gleich && (e.offen || !koppel.rueck)) {
+      neu = x
+      $('neu-text').textContent = `Neuer Spieltag vom PC: ${p.kopf?.titel || p.titel}`
+      $('neu').hidden = false
+    } else await nimm(x, halten && gleich)
+  } catch {
+    koppelText('Gerade keine Verbindung. Sobald Internet da ist, lädt der Spieltag von selbst.')
+  }
+}
+async function nimm(x, behalten) {
+  if (!(await oeffneText(x.text, behalten ? e : undefined))) return
+  koppel.pc = x.marke
+  if (!behalten) koppel.rueck = ''
+  await merke('koppel', koppel)
+}
+$('neu-oeffnen').addEventListener('click', () => neu && void nimm(neu, false))
+
+/** still: Wiederholung im Hintergrund, nachdem es vorher kein Internet gab */
+async function schickeAnPc(still) {
+  const r = rueckgabe()
+  if (!r) return
+  $('zurueck').disabled = true
+  const gemeint = e
+  gemeint.offen = false
+  try {
+    const da = await ruf('pc', { headers: koppel.pc ? { 'if-none-match': koppel.pc } : {} })
+    void da.body?.cancel()
+    if (da.status === 404) {
+      koppelEnde = true
+      gemeint.offen = true
+      gemeint.wartet = false
+      toast('Der PC ist nicht mehr gekoppelt. Tippe nochmal, dann geht es als Datei.')
+      return
+    }
+    const { key } = await schluessel()
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const c = await crypto.subtle.encrypt(gcm(iv, 'handy'), key, bytes(JSON.stringify(r)))
+    const a = await ruf('handy', { method: 'PUT', body: new Blob([iv, c]) })
+    if (a.status === 413) {
+      gemeint.offen = true
+      gemeint.wartet = false
+      toast('Das sind zu viele Fotos auf einmal.')
+      return
+    }
+    if (!a.ok) throw new Error(String(a.status))
+    koppel.rueck = a.headers.get('etag')
+    await merke('koppel', koppel)
+    gemeint.wartet = false
+    toast('An den PC geschickt. Dort erscheint es zum Übernehmen.')
+  } catch {
+    gemeint.offen = true
+    gemeint.wartet = true
+    if (!still) toast('Keine Verbindung. Es geht raus, sobald hier wieder Internet da ist.')
+  } finally {
+    $('zurueck').disabled = false
+    if (e === gemeint) await merke('eingaben', e)
+  }
+}
+
+function koppelText(t) {
+  $('ungekoppelt').hidden = !!koppel
+  $('gekoppelt').hidden = !koppel
+  if (t) $('koppel-text').textContent = t
+}
+
+/** Geheimnis aus dem Link übernehmen. Liefert false, wenn keins drinsteht. */
+async function kopple(link) {
+  const k = /#k=([\w-]{43})$/.exec(link.trim())?.[1]
+  if (!k) return false
+  if (koppel?.k !== k) {
+    koppel = { k, pc: '', rueck: '' }
+    koppelEnde = false
+    await merke('koppel', koppel)
+    toast('Mit dem PC gekoppelt')
+  }
+  koppelText('Der Spieltag wird geladen …')
+  return true
+}
+async function ausAdresse() {
+  if (!location.hash) return
+  const link = location.href
+  // Das Geheimnis soll nicht in der Adresszeile stehen bleiben
+  history.replaceState(null, '', location.pathname)
+  await kopple(link)
+}
+$('link').addEventListener('input', async () => {
+  if (!(await kopple($('link').value))) return
+  $('link').value = ''
+  await abgleichen()
+})
+addEventListener('hashchange', async () => {
+  await ausAdresse()
+  await abgleichen()
+})
+document.addEventListener('visibilitychange', () => void abgleichen())
+addEventListener('online', () => void abgleichen())
+setInterval(() => void abgleichen(), 60000)
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => undefined)
 void (async () => {
   const p = await hole('paket')
   const x = await hole('eingaben')
-  if (!p || !x || paket) return
-  paket = p
-  e = x
-  zeigePaket()
+  if (p && x && !paket) {
+    paket = p
+    e = x
+    zeigePaket()
+  }
+  koppel = (await hole('koppel')) || null
+  await ausAdresse()
+  koppelText()
+  await abgleichen()
 })()

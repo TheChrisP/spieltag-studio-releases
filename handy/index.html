@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://kopplung.christophpabel.de; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#003f90" />
@@ -30,11 +30,29 @@
       <h1>Am Handy fertig machen</h1>
       <p class="sub">Foto und Ergebnis ergänzen und die Grafik gleich teilen.</p>
       <section class="karte">
-        <ol>
-          <li>In der PC-App im Set auf „Handy“ klicken und die Datei speichern.</li>
-          <li>Die Datei in deinen Cloud-Ordner legen oder dir selbst schicken.</li>
-          <li>Hier öffnen.</li>
-        </ol>
+        <div id="ungekoppelt">
+          <h2>Mit dem PC koppeln</h2>
+          <p>
+            In der PC-App im Set auf „Handy“ und „Handy koppeln“ klicken, dann den Code mit der
+            Kamera scannen. Der nächste Spieltag kommt danach von selbst.
+          </p>
+          <input
+            id="link"
+            type="url"
+            autocomplete="off"
+            placeholder="Oder Link vom PC einfügen"
+            aria-label="Link vom PC einfügen"
+          />
+          <h2>Oder mit einer Datei</h2>
+          <p>
+            In der PC-App die Datei fürs Handy speichern, in deinen Cloud-Ordner legen und hier
+            öffnen.
+          </p>
+        </div>
+        <div id="gekoppelt" hidden>
+          <h2>Mit dem PC gekoppelt</h2>
+          <p id="koppel-text" role="status">Der Spieltag wird geladen …</p>
+        </div>
         <label class="btn">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 6h6l2 2h10v11H3z" />
@@ -44,12 +62,17 @@
         </label>
       </section>
       <p class="info-box">
-        Fotos und Daten bleiben auf deinem Handy, nichts wird hochgeladen. Tipp: Füge die Seite zum
+        Ohne Kopplung bleibt alles auf deinem Handy. Mit Kopplung liegen Set und Rückgabe bis zu 14
+        Tage verschlüsselt im Netz, lesen können sie nur deine Geräte. Tipp: Füge die Seite zum
         Startbildschirm hinzu, dann geht sie auch ohne Internet.
       </p>
     </main>
 
     <main id="arbeit" hidden>
+      <div class="neu" id="neu" role="status" hidden>
+        <span id="neu-text"></span>
+        <button class="btn" id="neu-oeffnen">Öffnen</button>
+      </div>
       <div class="kopf">
         <div>
           <h1 id="titel"></h1>
