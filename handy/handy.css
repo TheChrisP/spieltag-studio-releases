@@ -288,6 +288,8 @@ h2 {
 }
 #grafik {
   border-radius: 3px;
+  /* scheint nur beim Story-Overlay durch */
+  background: repeating-conic-gradient(#8f9aa8 0 25%, #9ca7b4 0 50%) 0 0 / 24px 24px;
   overflow: hidden;
   box-shadow: 0 6px 22px rgba(11, 27, 51, 0.22);
 }
@@ -335,6 +337,7 @@ h2 {
   color: #003f90;
 }
 .wahl button > div {
+  background: #9ca7b4;
   overflow: hidden;
   border-radius: 3px;
   pointer-events: none;
