@@ -87,6 +87,8 @@ function markup(g, f, live) {
     // Halbzeit steht in Klammern, die ohne Wert entfallen
     s = s.replaceAll(`(@@${k}@@)`, w ? `(${w})` : '').replaceAll(`@@${k}@@`, w)
   }
+  // Freigestellte Porträts kommen als PNG vom PC, Fotos vom Handy haben immer einen Hintergrund
+  s = s.replaceAll('@@frei@@', !foto || foto.url.startsWith('data:image/png') ? 'frei' : '')
   if (!foto) return mitBildern(s, live)
   if (live)
     s = s
