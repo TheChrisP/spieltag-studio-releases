@@ -13,6 +13,9 @@ let paket = null
 let e = null
 let offen = 0
 let fmt = 'a'
+// Beitrag 4:5, Beitrag 3:4, Story 9:16
+const HOEHE = { a: 1350, c: 1440, b: 1920 }
+const DATEI = { a: '4x5', c: '3x4', b: '9x16' }
 let png = null
 const ZOOM_MAX = 4
 
@@ -100,7 +103,7 @@ function markup(g, f, live) {
 
 async function zeichne(g) {
   const b = 1080
-  const h = fmt === 'a' ? 1350 : 1920
+  const h = HOEHE[fmt]
   // DOMParser führt nichts aus, danach ist das Markup sauberes XML für das SVG
   const doc = new DOMParser().parseFromString(markup(g, g.formate[fmt]), 'text/html')
   const xml = new XMLSerializer().serializeToString(doc.body.firstElementChild)
@@ -145,7 +148,7 @@ function vorschau(el, g, format, breite) {
   wurzel.innerHTML = `<style>${gestaltung}</style>${markup(g, g.formate[format], true)}`
   wurzel.lastElementChild.style.setProperty('--k', k)
   el.style.width = breite + 'px'
-  el.style.height = k * (format === 'a' ? 1350 : 1920) + 'px'
+  el.style.height = k * HOEHE[format] + 'px'
   ausschnittZeigen(el, fotoVon(g))
 }
 function ausschnittZeigen(el, f) {
@@ -158,7 +161,7 @@ function kachelZeigen(i) {
   vorschau(kachel(i), g, g.formate.a ? 'a' : 'b', g.formate.a ? 56 : 40)
 }
 function grosseVorschau() {
-  const h = fmt === 'a' ? 1.25 : 16 / 9
+  const h = HOEHE[fmt] / 1080
   const breite = Math.min(innerWidth - 28, 420, Math.max(310, innerHeight * 0.42) / h)
   vorschau($('grafik'), paket.grafiken[offen], fmt, Math.round(breite))
 }
@@ -207,8 +210,11 @@ function zeigeGrafik() {
   const g = paket.grafiken[offen]
   if (!g.formate[fmt]) fmt = g.formate.a ? 'a' : 'b'
   const f = g.formate[fmt]
-  $('formate').hidden = !(g.formate.a && g.formate.b)
-  for (const r of document.querySelectorAll('[name=fmt]')) r.checked = r.value === fmt
+  $('formate').hidden = Object.keys(g.formate).length < 2
+  for (const r of document.querySelectorAll('[name=fmt]')) {
+    r.checked = r.value === fmt
+    r.parentElement.hidden = !g.formate[r.value]
+  }
   ;[...$('wahl').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === offen)))
   // Nur die Felder zeigen, die in dieser Grafik vorkommen
   const hat = (k) => !!paket.ergebnis && f.ohne.includes(`@@${k}@@`)
@@ -506,7 +512,7 @@ const sauber = (s) => s.replace(/[^\wäöüÄÖÜß.-]+/g, '-')
 $('teilen').addEventListener('click', () => {
   if (!png) return
   const g = paket.grafiken[offen]
-  const name = sauber(`${paket.titel}-${g.name}-${fmt === 'a' ? '4x5' : '9x16'}`) + '.png'
+  const name = sauber(`${paket.titel}-${g.name}-${DATEI[fmt]}`) + '.png'
   void gib(new File([png], name, { type: 'image/png' }))
 })
 
